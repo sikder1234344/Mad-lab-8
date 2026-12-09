@@ -13,6 +13,7 @@ export type StudentsState = Student[];
 export type StudentsAction =
     | { type: "ADD_STUDENT"; payload: Student }
     | { type: "REMOVE_STUDENT"; payload: string } // payload = student id
+    | { type: "UPDATE_STUDENT"; payload: Student } // replace the student whose id matches payload.id
     | { type: "RESET" }
     | { type: "LOAD"; payload: Student[] }; // replace the whole list with data loaded from storage
 
@@ -28,6 +29,16 @@ export function studentsReducer(state: StudentsState, action: StudentsAction): S
         case "REMOVE_STUDENT":
             // Return all students except the one with the matching id
             return state.filter((s) => s.id !== action.payload);
+
+        case "UPDATE_STUDENT": {
+            const current = state.find((s) => s.id === action.payload.id);
+            // Nothing to replace, or nothing changed: return the same array so
+            // consumers do not re-render or refetch for no reason
+            if (!current || JSON.stringify(current) === JSON.stringify(action.payload)) {
+                return state;
+            }
+            return state.map((s) => (s.id === action.payload.id ? action.payload : s));
+        }
 
         case "RESET":
             // Replace the entire list with the original static data

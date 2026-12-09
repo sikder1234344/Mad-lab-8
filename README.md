@@ -203,3 +203,52 @@ Switch with `git checkout week-05`. The graded Lab Task of each week is not incl
 - **Department:** Computer Science, Faculty of Science and Technology, AIUB
 - **Semester:** Fall 26-27
 - **Session:** Week 8 (starter, code from Week 7)
+
+
+## Week 8 — REST API (Express server + axios)
+
+The student list now lives on a small Express server (`server/`), and the app talks to it with a shared `axios` instance (`services/api.ts`). The server is the single source of truth: AsyncStorage is no longer used.
+
+### Run it
+
+```bash
+# terminal 1 — the API (http://localhost:3000)
+cd server
+npm install
+node index.js
+
+# terminal 2 — the app
+npm install
+npx expo start
+```
+
+On a physical phone, change `BASE_URL` in `services/api.ts` from `localhost` to your computer's local IP (same Wi-Fi). Android emulator: `http://10.0.2.2:3000`. Server data is in memory and resets on restart.
+
+### API
+
+| Method | Route | Description | Success |
+| --- | --- | --- | --- |
+| GET | `/students` | List students. `?q=` filters by name or department | 200 |
+| GET | `/students/:id` | One student, or 404 | 200 |
+| POST | `/students` | Create (server assigns `id`); `name`, `studentId`, `department` required | 201 |
+| PATCH | `/students/:id` | Partial update, only the fields sent change | 200 |
+| DELETE | `/students/:id` | Remove | 204 |
+
+### Lab task features
+
+1. **GET /students/:id** — `StudentDetail` refetches the student when the card opens and stores the result in context via `UPDATE_STUDENT`.
+2. **PATCH /students/:id** — "Edit Bio" in `StudentDetail` sends `{ bio }` and dispatches the updated student (`UPDATE_STUDENT` in the reducer).
+3. **Server-side search** — `index.tsx` sends the debounced query as `api.get("/students", { params: { q } })`.
+
+### Server-side vs client-side search
+
+| | Server-side (`?q=`) | Client-side (`Array.filter`) |
+| --- | --- | --- |
+| Scales to large data | Yes, only matches are sent | No, the whole list must be on the device |
+| Speed per keystroke | Network round trip (debounce needed) | Instant |
+| Works offline | No | Yes (on already loaded data) |
+| Matching logic | One place (server), can use indexes or full-text search | Duplicated in every client |
+| Complexity | Loading/error states, out-of-order responses | Very simple |
+| Data / server cost | More requests | None after the first load |
+
+For 10 students client-side is simpler; server-side is the approach that keeps working as the data grows.

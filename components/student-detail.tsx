@@ -1,22 +1,83 @@
-// components/student-detail.tsx
-
-import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useStudents } from "../context/students-context";
 import { Student } from "../data/students";
+import { api } from "../services/api";
+import { showAlert } from "../services/alert";
 
 interface StudentDetailProps {
     student: Student;
 }
 
 export default function StudentDetail({ student }: StudentDetailProps) {
-    // Week 5: dispatch is available from the global context
     const { dispatch } = useStudents();
 
-    const removeStudent = () => {
-        dispatch({ type: "REMOVE_STUDENT", payload: student.id });
+    // Edit mode state (Feature 2)
+    const [isEditing, setIsEditing] = useState(false);
+    const [bioDraft, setBioDraft] = useState(student.bio);
+    const [isSaving, setIsSaving] = useState(false);
+
+    // Refresh state (Feature 1)
+    const [refreshError, setRefreshError] = useState(false);
+
+    // Feature 1: when the card opens (or a different student is shown),
+    // refetch that student from GET /students/:id so we show the freshest
+    // server data. The result goes into the context, which stays the single
+    // source of truth, so `student` (a prop from the context) updates itself.
+    useEffect(() => {
+        let cancelled = false;
+        setRefreshError(false);
+        setIsEditing(false); // switching student closes edit mode
+
+        api.get<Student>(`/students/${student.id}`)
+            .then(({ data }) => {
+                if (!cancelled) dispatch({ type: "UPDATE_STUDENT", payload: data });
+            })
+            .catch(() => {
+                // Keep showing the cached copy, but tell the user it may be old
+                if (!cancelled) setRefreshError(true);
+            });
+
+        return () => {
+            cancelled = true; // ignore a late response for a student that is no longer shown
+        };
+    }, [student.id, dispatch]);
+
+    // Feature 2: PATCH only the bio, then dispatch the updated student the server returns
+    const startEditing = () => {
+        setBioDraft(student.bio);
+        setIsEditing(true);
     };
 
-    // Ask for confirmation, then remove the student from the global list.
+    const saveBio = async () => {
+        const bio = bioDraft.trim();
+        if (bio.length < 10) {
+            showAlert("Invalid bio", "Bio must be at least 10 characters.");
+            return;
+        }
+        setIsSaving(true);
+        try {
+            const { data } = await api.patch<Student>(`/students/${student.id}`, { bio });
+            dispatch({ type: "UPDATE_STUDENT", payload: data });
+            setIsEditing(false);
+        } catch {
+            showAlert("Error", "Could not update bio. Is the server running?");
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const removeStudent = async () => {
+        try {
+            await api.delete(`/students/${student.id}`);
+            // Only remove from context after the server confirms
+            dispatch({ type: "REMOVE_STUDENT", payload: student.id });
+        } catch {
+            showAlert("Error", "Could not remove student. Is the server running?");
+        }
+    };
+
+    // Ask for confirmation, then remove the student.
     // Alert.alert does nothing in the web browser, so on web we use the
     // browser's own confirm dialog instead.
     const handleRemove = () => {
@@ -45,8 +106,30 @@ export default function StudentDetail({ student }: StudentDetailProps) {
             <View style={styles.divider} />
 
             {/* Bio */}
-            <Text style={styles.sectionLabel}>About</Text>
-            <Text style={styles.bio}>{student.bio}</Text>
+            <View style={styles.aboutHeader}>
+                <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>About</Text>
+                {!isEditing && (
+                    <Pressable onPress={startEditing}>
+                        <Text style={styles.editLink}>Edit Bio</Text>
+                    </Pressable>
+                )}
+            </View>
+            {isEditing ? (
+                <View style={styles.editBox}>
+                    <TextInput style={styles.bioInput} value={bioDraft} onChangeText={setBioDraft} multiline editable={!isSaving} placeholder="Write a short bio..." />
+                    <View style={styles.editActions}>
+                        <Pressable style={styles.cancelButton} onPress={() => setIsEditing(false)} disabled={isSaving}>
+                            <Text style={styles.cancelText}>Cancel</Text>
+                        </Pressable>
+                        <Pressable style={[styles.saveButton, isSaving && styles.saveButtonDisabled]} onPress={saveBio} disabled={isSaving}>
+                            <Text style={styles.saveText}>{isSaving ? "Saving..." : "Save"}</Text>
+                        </Pressable>
+                    </View>
+                </View>
+            ) : (
+                <Text style={styles.bio}>{student.bio}</Text>
+            )}
+            {refreshError && <Text style={styles.refreshError}>Could not refresh from the server. Showing saved data.</Text>}
 
             {/* Skills */}
             <Text style={styles.sectionLabel}>Skills</Text>
@@ -58,7 +141,7 @@ export default function StudentDetail({ student }: StudentDetailProps) {
                 ))}
             </View>
 
-            {/* Week 5: remove this student from the directory */}
+            {/* Remove this student from the directory (DELETE on the server) */}
             <Pressable style={styles.removeButton} onPress={handleRemove}>
                 <Text style={styles.removeText}>Remove from Directory</Text>
             </Pressable>
@@ -137,6 +220,30 @@ const styles = StyleSheet.create({
         color: "#1D4ED8",
         fontWeight: "500",
     },
+    aboutHeader: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        marginBottom: 6,
+    },
+    editLink: { fontSize: 12, fontWeight: "600", color: "#0D9488" },
+    editBox: { marginBottom: 14 },
+    bioInput: {
+        backgroundColor: "#F1F5F9",
+        borderRadius: 8,
+        padding: 10,
+        fontSize: 13,
+        color: "#1E293B",
+        minHeight: 70,
+        textAlignVertical: "top",
+    },
+    editActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 8 },
+    cancelButton: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: "#CBD5E1" },
+    cancelText: { fontSize: 13, color: "#64748B", fontWeight: "600" },
+    saveButton: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, backgroundColor: "#0D9488" },
+    saveButtonDisabled: { backgroundColor: "#CBD5E1" },
+    saveText: { fontSize: 13, color: "#FFFFFF", fontWeight: "700" },
+    refreshError: { fontSize: 11, color: "#EF4444", marginBottom: 10 },
     removeButton: {
         marginTop: 16,
         paddingVertical: 10,
